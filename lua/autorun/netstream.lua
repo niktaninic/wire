@@ -268,7 +268,7 @@ local ReadingDataItem = {
 		Request = function(self)
 			if self.downloads+self.numchunks-#self.chunks >= net.Stream.MaxTries*self.numchunks then self:Remove() return end
 			self.downloads = self.downloads + 1
-			timer.Create("NetStreamReadTimeout" .. self.identifier, net.Stream.Timeout*0.5, 1, function() self:Request() end)
+			timer.Create(self.timername, net.Stream.Timeout*0.5, 1, function() self:Request() end)
 			self:WriteRequest()
 		end,
 
@@ -305,7 +305,7 @@ local ReadingDataItem = {
 		end,
 
 		Remove = function(self, finished)
-			timer.Remove("NetStreamReadTimeout" .. self.identifier)
+			timer.Remove(self.timername)
 
 			local data
 			if finished then
@@ -325,6 +325,8 @@ local ReadingDataItem = {
 	__call = function(t, ply, callback, numchunks, identifier, compressed)
 		return setmetatable({
 			identifier = identifier,
+			-- Identifiers are only unique per sender, so the server needs the player in the name to keep timers apart
+			timername = "NetStreamReadTimeout" .. identifier .. "_" .. (IsValid(ply) and ply:EntIndex() or 0),
 			chunks = {},
 			compressed = compressed,
 			numchunks = numchunks,
