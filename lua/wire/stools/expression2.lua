@@ -26,6 +26,9 @@ TOOL.ClientConVar = {
 TOOL.MaxLimitName = "wire_expressions"
 WireToolSetup.BaseLang()
 
+-- Shown when net.ReadStream hands us no data (the transfer timed out, was cancelled or failed to decompress)
+local STREAM_FAILED_MSG = "No data was received from the network stream.\nThis is usually caused by a network interruption, a very large E2 with includes, or a client/server version mismatch. Please try again."
+
 -- Needed a method for printing to players' chatboxes without the outdated and limited umsg based ChatPrint()
 -- Not sure if there's already a framework for this in wire, if so replace this with that
 local BetterChatPrint = function() end
@@ -329,6 +332,11 @@ if SERVER then
 		net.ReadStream(ply, function(data)
 			if not IsValid(toent) then return end
 
+			if not isstring(data) or #data == 0 then
+				WireLib.AddNotify(ply, "Expression 2 download failed! " .. STREAM_FAILED_MSG, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
+				return
+			end
+
 			local ok, ret = pcall(WireLib.von.deserialize, data)
 			if not ok then
 				WireLib.AddNotify(ply, "Expression 2 download failed! Error message:\n" .. ret, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
@@ -369,9 +377,15 @@ if SERVER then
 		end
 		toent.Uploading = true
 
-		net.ReadStream(ply, function(data)
+		local stream = net.ReadStream(ply, function(data)
 			if not IsValid(toent) then return end
 			toent.Uploading = nil
+
+			if not isstring(data) or #data == 0 then
+				WireLib.AddNotify(ply, "Expression 2 upload failed! " .. STREAM_FAILED_MSG, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
+				print("Expression 2 upload from " .. tostring(ply) .. " failed: " .. STREAM_FAILED_MSG)
+				return
+			end
 
 			local ok, ret = pcall(WireLib.von.deserialize, data)
 			if not ok then
@@ -405,6 +419,12 @@ if SERVER then
 
 			toent:Setup(code, includes, nil, nil, filepath)
 		end )
+
+		-- The stream was rejected outright (too large, too many queued, ...), so the callback will never run
+		if not stream and toent.Uploading then
+			toent.Uploading = nil
+			SendFailedUpload(ply, "Expression 2 upload failed! The upload was rejected by the server (it may be too large).")
+		end
 	end)
 
 	-- ------------------------------------------------------------
@@ -681,6 +701,12 @@ if CLIENT then
 		Expression2SetProgress(nil, nil, "Downloading")
 
 		net.ReadStream(nil, function(data)
+			if not isstring(data) or #data == 0 then
+				WireLib.AddNotify("Expression 2 download failed! " .. STREAM_FAILED_MSG, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
+				Expression2SetProgress()
+				return
+			end
+
 			local ok, ret = pcall(WireLib.von.deserialize, data)
 			if not ok then
 				WireLib.AddNotify("Expression 2 download failed! Error message:\n" .. ret, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
@@ -716,6 +742,11 @@ if CLIENT then
 		local uploadandexit = net.ReadBit() ~= 0
 
 		net.ReadStream(nil, function(data)
+			if not isstring(data) or #data == 0 then
+				WireLib.AddNotify("Expression 2 file list download failed! " .. STREAM_FAILED_MSG, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
+				return
+			end
+
 			local ok, ret = pcall(WireLib.von.deserialize, data)
 			if not ok then
 				WireLib.AddNotify("Expression 2 file list download failed! Error message:\n" .. ret, NOTIFY_ERROR, 7, NOTIFYSOUND_DRIP3)
